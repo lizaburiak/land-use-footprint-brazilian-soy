@@ -493,6 +493,10 @@ for (Y in START:END) {
   fn <- file.path(DATA_DIR, "generated/footprints", sprintf("%d_land_identity.csv", Y))
   if (!file.exists(f) || !file.exists(fn)) next
   x <- read.csv(f); nat <- read.csv(fn)
+  # read.csv types a column as integer when every value in that year is whole (harvested_ha in some years;
+  # nonproductive_lost_ha = 0 everywhere since the 2026-12-14 cake-feed fix), so the year partitions got
+  # int32 and double schemas and build_release_db.py stopped on "-0.000000 was truncated converting to int32".
+  x[LB_COLS] <- lapply(x[LB_COLS], as.numeric)
   ref <- c(nat$harvested_ha, nat$kept_food_ha, nat$kept_nonfood_ha, nat$stock_addition_ha, nat$balancing_ha,
            nat$nonproductive_lost_ha)
   if (any(abs(colSums(x[, LB_COLS]) - ref) > 1e-6 * nat$harvested_ha))
