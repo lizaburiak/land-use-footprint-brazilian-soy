@@ -49,6 +49,8 @@ The combined re-run of 2026-10-06 is finished. **Nothing is running.** Report:
 - **Soybean cake balance rebuilt in step 00_FAO:** exports = COMEX heading 2304, production = 0.75 x beans processed,
   feed = production - exports. The cake column of `raw/00/FAO_CBS/CBS_SOY_<Y>_FAO.xlsx` is no longer used.
 - **Soybean cake fed abroad stays at the feed point** (documentation only; `14_use.R` unchanged apart from a comment).
+  *Superseded 2026-12-14 (branch `fix/cake-feed-meat-codes`):* oil cake fed abroad is allocated to livestock (feed
+  class `cakes`), and the livestock requirements use the regular meat codes.
 - **IBGE data as retrieved from SIDRA on 2026-10-05**, including the 2021 revision (Tangará da Serra).
 - **2000-2013 FAOSTAT trade matrix** (one 2013 file): left as it is for this release.
 - **Step 21** for 2022 only.

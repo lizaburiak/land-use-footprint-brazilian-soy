@@ -4,6 +4,7 @@
 # footprints/ are local. Create the worker with code/setup_worker.sh first.
 #
 # Usage (from the worker root): bash code/run_fp.sh YYYY
+#        FROM=14 bash code/run_fp.sh YYYY   start at step 14 (earlier steps' outputs must exist in the worker)
 #
 # Memory: step 15 peaks ~15.7 GB. HEAVY_SLOTS gates how many years may be in step 15
 # at once via lock dirs under /locks (mount the shared workers/_locks there). Six years
@@ -13,9 +14,12 @@ Y="$1"; L=run_logs; mkdir -p $L
 export SOYPRINT_DATA_DIR="$PWD/data"
 export R_MAX_VSIZE=48Gb OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 R_DATATABLE_NUM_THREADS=1
 HEAVY_SLOTS="${HEAVY_SLOTS:-3}"
+FROM="${FROM:-12}"   # first pipeline step to run; numbered steps below it are skipped
 TSV=$L/steps.tsv; echo -e "step\texit\tseconds\tpeak_GB\twait_s" > $TSV
 step () {
   local name=$1 script=$2 heavy=${3:-} slot="" waited=0 tw=$(date +%s)
+  local num=${name%%_*}
+  if [[ "$num" =~ ^[0-9]+$ ]] && [ $((10#$num)) -lt $((10#$FROM)) ]; then echo "$(date +%T) [$Y] --- $name skipped (FROM=$FROM)"; return 0; fi
   if [ -n "$heavy" ]; then
     while [ -z "$slot" ]; do
       for i in $(seq 1 $HEAVY_SLOTS); do

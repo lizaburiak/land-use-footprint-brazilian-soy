@@ -264,7 +264,7 @@ feed_req_k <- merge(conv_k,
 feed_req_k[, `:=`(
   total = value * conversion, value = NULL, conversion = NULL, item = NULL,
   original_value = NULL,
-  crops = 0, residues = 0, grass = 0, fodder = 0, scavenging = 0, animals = 0)]
+  crops = 0, residues = 0, grass = 0, fodder = 0, scavenging = 0, animals = 0, cakes = 0)]
 
 feed_req_k <- feed_req_k[year %in% unique(use$year), ] #### filter year
 
@@ -305,11 +305,13 @@ cat("Calculating feed demand from supply for the following items:\n\t",
     c(2848, 2731, 2732, 2733, 2734, 2735), item])),
   ".\n", sep = "")
 
-# Get indigenous livestock production in tonnes
+# Get livestock production in tonnes (regular meat codes; the FAO "indigenous meat" codes have no data in FABIO v2)
 live_b <- live[element == "Production" & unit == "tonnes" & year %in% unique(use$year), ] ### added year
 live_b[, `:=`(element = NULL, unit = NULL)]
 
-src_code <- c(944, 972, 1012, 1032, 1055, 1775, 882, 951, 982, 1020, 1130)
+# Regular meat instead of indigenous meat, as upstream FABIO since 9c884d2f (2022-06-07):
+# src_code <- c(944, 972, 1012, 1032, 1055, 1775, 882, 951, 982, 1020, 1130)
+src_code <- c(867, 947, 977, 1017, 1035, 1808, 882, 951, 982, 1020, 1130)
 tgt_code <- c(866, 946, 976, 1016, 1034, 2029, 2848, 2848, 2848, 2848, 2848)
 tgt_proc <- c("p085", "p086", "p087", "p088", "p089", "p090", "p099", "p100",
   "p101", "p102", "p103")
@@ -342,7 +344,13 @@ feed_req_b <- data.table::dcast(feed_req_b, value.var = "converted", fun.aggrega
 feed_req_b[, `:=`(
   fodder = ifelse(item == "Pigs", residues * 0.1, # 0.1 for pigs
     ifelse(item == "Poultry", 0, residues * 0.7)))] # 0.7 for ruminants
-feed_req_b[, `:=`(residues = residues - fodder, item = NULL)] # residues = round(residues - fodder, 3)
+feed_req_b[, `:=`(residues = residues - fodder)] # residues = round(residues - fodder, 3)
+# Oil-cake requirement as a share of the residue requirement, as upstream FABIO from 09efa467
+# (2021-07-12) to 2366388e (2024-08-01): 0.5 for pigs, poultry and dairy cattle, 0.1 for beef
+# cattle, 0.05 for the other animals; subtracted from residues. Matches feedtype "cakes" (2590-2598).
+feed_req_b[, cakes := residues * ifelse(item %in% c("Pigs", "Poultry", "Dairy cattle"), 0.5,
+  ifelse(item == "Beef cattle", 0.1, 0.05))]
+feed_req_b[, `:=`(residues = residues - cakes, item = NULL)]
 
 # Add missing variables
 processes <- unique(sup[, .(proc_code, proc)])
@@ -350,7 +358,7 @@ feed_req_b[, proc := processes$proc[match(feed_req_b$proc_code, processes$proc_c
 
 # Create total
 feed_req_b[, `:=`(total = na_sum(animals, crops, grass, fodder,
-  residues, scavenging), item_code = 0)]
+  residues, scavenging, cakes), item_code = 0)]
 
 # Integrate Bouwman and Krausmann feed requirements
 feed_req <- rbind(feed_req_b[total > 0], feed_req_k[!is.na(total) & total > 0])
@@ -359,12 +367,12 @@ rm(feed_req_k, feed_req_b)
 
 # Allocate total feed demand from Krausmann to the Bouwman split -----
 feed_alloc <- feed_req[item_code == 0,
-  lapply(list(animals, crops, grass, fodder, residues, scavenging, total),
+  lapply(list(animals, crops, grass, fodder, residues, scavenging, cakes, total),
     na_sum),
   by = list(area_code, year)]
-feed_alloc <- feed_alloc[V7 > 0, list(area_code, year,
-  animals_f = V1 / V7, crops_f = V2 / V7, grass_f = V3 / V7,
-  fodder_f  = V4 / V7, residues_f = V5 / V7, scavenging_f = V6 / V7)]
+feed_alloc <- feed_alloc[V8 > 0, list(area_code, year,
+  animals_f = V1 / V8, crops_f = V2 / V8, grass_f = V3 / V8,
+  fodder_f  = V4 / V8, residues_f = V5 / V8, scavenging_f = V6 / V8, cakes_f = V7 / V8)]
 feed_alloc[is.na(feed_alloc)] <- 0
 
 feed_req <- merge(feed_req, feed_alloc,
@@ -377,16 +385,17 @@ feed_req[, `:=`(
   grass_f = ifelse(is.na(grass_f), mean(grass_f, na.rm = TRUE), grass_f),
   fodder_f = ifelse(is.na(fodder_f), mean(fodder_f, na.rm = TRUE), fodder_f),
   residues_f = ifelse(is.na(residues_f), mean(residues_f, na.rm = TRUE), residues_f),
-  scavenging_f = ifelse(is.na(scavenging_f), mean(scavenging_f, na.rm = TRUE), scavenging_f))]
+  scavenging_f = ifelse(is.na(scavenging_f), mean(scavenging_f, na.rm = TRUE), scavenging_f),
+  cakes_f = ifelse(is.na(cakes_f), mean(cakes_f, na.rm = TRUE), cakes_f))]
 # This simple procedure assumes equal feed composition for
 # Horses, Asses, Mules, Camels, Camelids, other, Rabbits and hares, Rodents, other
 feed_req[item_code != 0,
   `:=`(animals = total * animals_f, crops = total * crops_f,
        grass = total * grass_f, fodder = total * fodder_f, residues = total * residues_f,
-       scavenging = total * scavenging_f)]
+       scavenging = total * scavenging_f, cakes = total * cakes_f)]
 # Kick factors again
 feed_req[, `:=`(animals_f = NULL, crops_f = NULL, grass_f = NULL,
-  fodder_f = NULL, residues_f = NULL, scavenging_f = NULL)]
+  fodder_f = NULL, residues_f = NULL, scavenging_f = NULL, cakes_f = NULL)]
 
 # Aggregate RoW countries in feed_req
 feed_req <- replace_RoW(feed_req, codes = regions[cbs == TRUE, code])
@@ -396,7 +405,7 @@ feed_req <- feed_req[, lapply(.SD, na_sum),
 # Adapt feed-demand to available feed-supply -----
 feed_sup[, total_dry := na_sum(dry), by=c("area_code","year","feedtype")]
 feed_req <- data.table::melt(feed_req, id=c("area_code","area","year","proc_code","proc"),
-  measure=c("crops","animals","residues","fodder","grass"),
+  measure=c("crops","animals","residues","fodder","grass","cakes"),
   variable.name = "feedtype", value.name="req")
 feed_req[, total_req := na_sum(req), by = c("area_code", "year", "feedtype")]
 
@@ -404,13 +413,12 @@ feed <- merge(feed_sup[, .(area_code, area, year, item_code, item, feedtype, moi
   sup_dry = dry, total_sup_dry = total_dry, sup_fresh = feed)],
   feed_req, by=c("area_code", "area", "year", "feedtype"), all = TRUE, allow.cartesian = TRUE)
 
-# FEED POINT (intended, documented 2026-10-06): feed_req has the classes crops, animals, residues,
-# fodder and grass. Oil cakes carry feedtype "cakes" in items_full.csv, which matches none of them,
-# so cake feed outside Brazil gets no livestock process here and is passed on below as
-# "unspecified" final demand of the country where it is fed (sup_excess). Soybean cake is thus
-# traced to the feed point abroad, not to the consumers of the animal products. Soybeans
-# (feedtype "crops") are allocated to livestock normally, and Brazilian municipalities get their
-# cake and bean feed by process from step 03 further down. Do not "fix" this without a decision.
+# Feed classes: crops, animals, residues, fodder, grass and cakes. Oil cakes (feedtype "cakes",
+# items 2590-2598) are allocated to livestock processes in every country through the cakes
+# requirement defined above (upstream FABIO 09efa467 to 2366388e), and livestock requirements use
+# the regular meat codes (upstream 9c884d2f). Cake fed abroad is thus traced through meat, dairy
+# and eggs to their consumers. Feed supply without a requirement still goes to "unspecified"
+# (feed_excess below). Brazilian municipalities get their soy cake and bean feed from step 03.
 # TODO: why is this line in here twice with a small difference?
 feed[feedtype != "grass", req := req / total_req * total_sup_dry]
 
