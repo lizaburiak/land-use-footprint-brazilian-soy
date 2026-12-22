@@ -2,6 +2,18 @@
 
 Minimal-delta forks of Stefan Trsek's 2013 pipeline, adapted to run year-parameterized against the updated `data/new/00/new/` data sources. Each script's section lists what changed vs. `R/<script>.R`.
 
+## 14_use.R: oil cake fed abroad traced to consumers; regular meat codes (2026-12-14)
+- **Meat codes.** `src_code` used the FAO "indigenous meat" codes (944, 972, 1012, 1032, 1055, 1775), which have
+  no data in FABIO v2 `live_tidy.rds`, so no country outside Brazil had a feed requirement for beef cattle, pigs,
+  sheep/goats or poultry, and feed abroad went to dairy and draught animals only. Now the regular meat codes
+  (867, 947, 977, 1017, 1035, 1808), as upstream FABIO since 9c884d2f (2022-06-07).
+- **Oil cakes.** `items_full.csv` (FABIO v2) gives oil cakes (2590-2598) feedtype `cakes`, but the feed block had
+  no `cakes` requirement, so all cake fed outside Brazil went to `unspecified` final demand (the "feed point").
+  Now a `cakes` requirement is an oil-cake share of the residue requirement (0.5 pigs, poultry, dairy cattle; 0.1
+  beef cattle; 0.05 others), subtracted from residues, as upstream FABIO from 09efa467 to 2366388e; it enters the
+  Krausmann split and the `measure=` list. Brazilian municipal soy feed from step 03 still overwrites Brazil.
+- `run_fp.sh` gains `FROM=<step>` to start a worker run at a later step.
+
 ## Paths policy
 - Raw data: `data/new/00/old/` → `data/new/00/new/<subfolder>/` with year suffix where applicable.
 - Outputs: `results/outputs/NN/` → `results/outputs/NN_{YEAR}/`.

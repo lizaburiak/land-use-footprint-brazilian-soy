@@ -493,6 +493,10 @@ for (Y in START:END) {
   fn <- file.path(DATA_DIR, "generated/footprints", sprintf("%d_land_identity.csv", Y))
   if (!file.exists(f) || !file.exists(fn)) next
   x <- read.csv(f); nat <- read.csv(fn)
+  # read.csv types a column as integer when every value in that year is whole (harvested_ha in some years;
+  # nonproductive_lost_ha = 0 everywhere since the 2026-12-14 cake-feed fix), so the year partitions got
+  # int32 and double schemas and build_release_db.py stopped on "-0.000000 was truncated converting to int32".
+  x[LB_COLS] <- lapply(x[LB_COLS], as.numeric)
   ref <- c(nat$harvested_ha, nat$kept_food_ha, nat$kept_nonfood_ha, nat$stock_addition_ha, nat$balancing_ha,
            nat$nonproductive_lost_ha)
   if (any(abs(colSums(x[, LB_COLS]) - ref) > 1e-6 * nat$harvested_ha))
@@ -555,8 +559,10 @@ for (.t in c("footprint_country", "footprint_product", "footprint_animal_country
   .prov_note(.t, paste0("NOTE: step 17 column cap removed (adj_prod = FALSE) from this build on. Earlier builds ",
     "scaled Leontief columns with sums >= 1, which removed 3.9-4.8 Mha of soy land per year. Step 20 now enforces ",
     "harvested area = kept final demand + stock additions dropped + balancing dropped, within 0.01%."))
-  .prov_note(.t, paste0("NOTE: feed point. Soybean cake fed to animals outside Brazil is attributed to the country ",
-    "where it is fed and appears as final product c081, not traced to consumers of animal products."))
+  .prov_note(.t, paste0("NOTE: oil cake fed to livestock outside Brazil is allocated to livestock processes (feed class ",
+    "'cakes', upstream FABIO 09efa467-2366388e) and traced through meat, dairy and eggs to their consumers; livestock feed ",
+    "requirements use FAO regular meat codes (upstream FABIO 9c884d2f). Builds up to 7c3e1d8 held cake fed abroad at ",
+    "the feed point (final product c081) and allocated soybeans fed abroad to dairy and draught animals only."))
 }
 # The non-food side (EXIOBASE) enters through steps 18-20; versions from exiobase/pxp/IOT_<Y>_pxp/metadata.json.
 for (.t in c("footprint_country", "footprint_product", "land_balance")) {
